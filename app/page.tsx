@@ -73,6 +73,7 @@ export default function Home() {
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
   const [progress, setProgress] = useState("");
   const [judgeVia, setJudgeVia] = useState<Record<string, number>>({});
+  const [webVia, setWebVia] = useState<Record<string, number>>({});
   const [webChecks, setWebChecks] = useState<Record<string, WebCheck>>({});
 
   async function run(event: React.FormEvent) {
@@ -84,6 +85,7 @@ export default function Home() {
     setOver({});
     setReviewNotes({});
     setJudgeVia({});
+    setWebVia({});
     setWebChecks({});
     setProgress("");
     setStep("read");
@@ -203,6 +205,7 @@ export default function Home() {
       for (const item of result.verdicts as Judged[]) internalMap[item.claimId] = item;
       setJudged(internalMap);
       setJudgeVia(result.via ?? {});
+      setWebVia(result.webVia && typeof result.webVia === "object" ? result.webVia : {});
 
       const externalMap: Record<string, WebCheck> = {};
       for (const check of (result.webChecks ?? []) as WebCheck[]) externalMap[check.claimId] = check;
@@ -239,7 +242,7 @@ export default function Home() {
         <p>
           Upload a BRSR or sustainability report. Greenwashing Detector extracts claims and metrics,
           checks every quotation against the PDF, compares claims with the report&apos;s own metrics,
-          researches public evidence using OpenAI web search, and lets a human reviewer make the final call.
+          researches public evidence with Google search (via Serper), and lets a human reviewer make the final call.
         </p>
         <form onSubmit={run} className="upload-form">
           <label htmlFor="pdf">Report PDF</label>
@@ -274,7 +277,7 @@ export default function Home() {
             <p className="note">
               Extraction: {data.chunks} parts ({fmt(data.via)}){data.failedChunks > 0 && `; ${data.failedChunks} failed`}.
               {Object.keys(judgeVia).length > 0 && ` Internal judge: ${fmt(judgeVia)}.`}
-              {" "}External research: OpenAI Responses API web search; evidence assessment: existing Groq-first / Gemini-fallback process.
+              {" "}External research: {Object.keys(webVia).length > 0 ? `${fmt(webVia)} claims` : "Serper (Google) search, with Tavily and DuckDuckGo as fallbacks"}, with verbatim page excerpts; evidence assessment: existing Groq-first / Gemini-fallback process.
             </p>
             {data.claims.length < 5 && <p className="warn">Few claims were found. Treat the score with caution and inspect the extraction results.</p>}
 
@@ -386,7 +389,7 @@ export default function Home() {
                                 <p className="note">No traceable source was returned. Unsupported here means external evidence was not found; it does not prove the claim is false.</p>
                               )}
                               {external.searchQueries && external.searchQueries.length > 0 && (
-                                <details className="query-details"><summary>Search queries used</summary><ul>{external.searchQueries.map((query, index) => <li key={index}>{query}</li>)}</ul></details>
+                                <details className="query-details"><summary>Search queries used{external.searchProviders?.length ? ` (${external.searchProviders.join(", ")})` : ""}</summary><ul>{external.searchQueries.map((query, index) => <li key={index}>{query}</li>)}</ul></details>
                               )}
                             </>
                           ) : <span className="note">Waiting for website research...</span>}

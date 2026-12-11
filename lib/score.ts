@@ -49,6 +49,8 @@ export type WebCheck = {
   evidence: string;
   sources: WebSource[];
   searchQueries?: string[];
+  /** Search engines that supplied the sources, e.g. "Serper (Google)". */
+  searchProviders?: string[];
   searchFailed?: boolean;
 };
 

@@ -1,6 +1,6 @@
 # Greenwashing Detector
 
-Greenwashing Detector analyses a text-based BRSR or sustainability-report PDF, extracts ESG claims and metrics, validates quotations against the PDF, checks claims against metrics disclosed in the same report, researches external evidence using OpenAI web search, and provides a human-reviewable final score.
+Greenwashing Detector analyses a text-based BRSR or sustainability-report PDF, extracts ESG claims and metrics, validates quotations against the PDF, checks claims against metrics disclosed in the same report, researches external evidence with Google search via the Serper API, and provides a human-reviewable final score.
 
 ## Workflow
 
@@ -8,9 +8,9 @@ Greenwashing Detector analyses a text-based BRSR or sustainability-report PDF, e
 2. Extract claims, commitments, targets, achievements and metrics using the existing Groq-first / Gemini-fallback workflow.
 3. Validate every extracted quotation and page reference against the PDF text.
 4. Check claims against metrics from the same report using the existing Groq-first / Gemini-fallback judging workflow.
-5. Use the OpenAI Responses API `web_search` tool to search company websites, annual reports, sustainability reports, BRSR disclosures, regulatory filings, government sources and credible independent sources.
-6. Validate displayed URLs against URLs returned by OpenAI web-search source metadata or URL-citation annotations.
-7. Use the existing Groq-first / Gemini-fallback assessment process to assess the grounded external evidence.
+5. Search Google for each claim through the Serper API: one query for the claim itself and one for controversies, violations or penalties on the same topic. If Serper is not configured, runs out of credits or fails, the app falls back to Tavily (if `TAVILY_API_KEY` is set) and then to DuckDuckGo (no key needed).
+6. Download the top result pages (HTML and PDF) and copy out the sentences that best match the claim, verbatim. Every displayed URL comes from an actual search result, so no model can invent a link.
+7. Use the existing Groq-first / Gemini-fallback assessment process to assess the external evidence.
 8. Reconcile the internal and external verdicts into a suggested final decision. A human reviewer can change each final verdict and add a note; the score updates immediately.
 
 ## Verdicts and score
@@ -32,15 +32,25 @@ Configure these in Vercel Project Settings → Environment Variables. Do not exp
 
 | Variable | Required | Purpose |
 |---|---|---|
-| `OPENAI_API_KEY` | Yes for website research | OpenAI API key for Responses API web search |
-| `OPENAI_WEB_MODEL` | Optional | Web-search-capable model; defaults to `gpt-6.2-astra` |
+| `SERPER_API_KEY` | Yes for Google search | Serper API key from serper.dev; the main web-search provider |
+| `SERPER_COUNTRY` | Optional | Google country code for Serper results, default `in` |
+| `TAVILY_API_KEY` | Optional | First fallback search provider (1,000 free searches/month) |
+| `SEARCH_PROVIDER` | Optional | `serper` (default), `tavily` or `duckduckgo` to move that provider to the front |
+| `WEB_QUERIES_PER_CLAIM` | Optional | 1–3, default 2. The third query targets BRSR/sustainability reports |
+| `WEB_PAGES_PER_CLAIM` | Optional | Result pages downloaded per claim, default 4 |
+| `DDG_MIN_INTERVAL_MS` | Optional | Gap between DuckDuckGo fallback requests, default 1500 |
+| `DDG_REGION` | Optional | DuckDuckGo fallback region, default `in-en` |
 | `GROQ_API_KEY` | Existing | Primary extraction and assessment model |
 | `GROQ_MODEL` | Existing | Groq extraction model |
 | `GROQ_JUDGE_MODEL` | Existing | Groq judging model |
 | `GEMINI_API_KEY` | Existing fallback | Gemini fallback for extraction and assessment |
 | `GEMINI_MODEL` | Optional | Gemini fallback model |
 
-The app uses direct HTTPS requests to OpenAI's Responses API, so no additional OpenAI SDK dependency is required.
+Web search order: Serper → Tavily → DuckDuckGo. A provider without a key is skipped, so the app still runs with no search keys at all (DuckDuckGo only), but Serper gives the most reliable results. Serper is called with plain HTTPS requests, so no extra SDK is needed. If Serper reports an invalid key or no remaining credits, the app stops calling it for the rest of the run and uses the fallbacks. DuckDuckGo has no official API and throttles automated traffic from cloud servers, so it is kept only as the last resort.
+
+Search usage: each claim uses `WEB_QUERIES_PER_CLAIM` searches (default 2), so a report with 40 claims uses about 80 Serper queries.
+
+The judge route sets `maxDuration = 300` because slow, polite searching takes longer than 60 seconds for a full report. Web research stops starting new claims about 40 seconds before that limit so the response still returns.
 
 ## Local development
 
@@ -68,6 +78,8 @@ Reviewer overrides and notes currently live in React/browser state for the activ
 - Scanned/image-only PDFs are not supported by the current text extraction path.
 - Large reports retain the existing text/chunk limits; later pages may be truncated when those limits are reached.
 - Search can miss paywalled or poorly indexed sources.
-- Evidence sentences are AI-generated summaries, not guaranteed verbatim quotations. Open the linked original source before accepting a material finding.
+- If every search provider fails for a claim (for example, Serper credits run out and DuckDuckGo rate-limits the server), the claim is marked "Search unavailable" and keeps its internal verdict.
+- Very large PDFs (over 8 MB by default) and pages that need JavaScript are not read; their search snippet is used instead.
+- "Page excerpt" evidence is copied verbatim from the page; "Search snippet" evidence is only the search engine's preview. Open the linked original source before accepting a material finding.
 - Company sources are not independent assurance.
 - This application is decision support, not an audit opinion.
